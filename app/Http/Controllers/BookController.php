@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Book;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use App\Models\borrow_order_item;
 
 class BookController extends Controller
 {
@@ -68,6 +69,47 @@ class BookController extends Controller
         return response()->json([
             'success' => true,
             'book' => $book
+        ], 200);
+    }
+        // تعديل كتاب
+    public function update(Request $request, string $id): JsonResponse
+    {
+        $book = Book::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => 'sometimes|required|string|max:255',
+            'category_id' => 'sometimes|required|exists:categories,id',
+            'author' => 'sometimes|required|string|max:255',
+            'quantity' => 'sometimes|required|integer|min:0',
+            'price' => 'sometimes|required|numeric|min:0',
+            'description' => 'nullable|string',
+        ]);
+
+        $book->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Book updated successfully',
+            'book' => $book->load('category'),
+        ], 200);
+    }
+        // حذف كتاب
+    public function destroy(string $id): JsonResponse
+    {
+        $book = Book::findOrFail($id);
+
+        if (borrow_order_item::where('book_id', $book->id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن حذف كتاب موجود ضمن طلبات استعارة',
+            ], 422);
+        }
+
+        $book->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Book deleted successfully',
         ], 200);
     }
 }

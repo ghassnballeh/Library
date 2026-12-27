@@ -32,9 +32,18 @@ use Illuminate\Support\Facades\Route;
     Route::delete('/favorites/{bookId}', [FavoriteController::class, 'destroy']); 
     // عرض اشعارات المستخدم         
         Route::get('/notifications', [NotificationController::class, 'index']);
-    Route::patch('/notifications/{id}/read', [NotificationController::class, 'markAsRead']);  
+    Route::patch('/notifications/{id}/read', [NotificationController::class, 'markAsRead']); 
+        Route::patch('/notifications/read-all', [NotificationController::class, 'markAllAsRead']);
+    //الغاء الطلب 
+    Route::patch('/my-orders/{id}/cancel', [BorrowOrderController::class, 'cancel']);
+    
        // لصاحب المكتبة فقط
     Route::middleware('owner')->group(function () {
+        Route::delete('/categories/{id}', [CategoryController::class, 'destroy']);
+      
+        Route::put('/books/{id}', [BookController::class, 'update']);
+        Route::delete('/books/{id}', [BookController::class, 'destroy']);
+        Route::get('/users', [UserController::class, 'index']);
         Route::post('/categories', [CategoryController::class, 'store']);
         Route::post('/books', [BookController::class, 'store']);
         Route::get('/orders', [BorrowOrderController::class, 'index']);

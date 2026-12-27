@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Book;
 use App\Models\BorrowOrder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,7 +21,7 @@ class BorrowOrderController extends Controller
             'location' => 'required|string',
             'payment_details' => 'required|string',
             'items' => 'required|array|min:1',
-            'items.*.book_id' => 'required|exists:books,id',
+            'items.*.book_id' => 'required|distinct|exists:books,id',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.return_date' => 'required|date|after:today',
         ]);
@@ -88,6 +89,12 @@ class BorrowOrderController extends Controller
         ]);
 
         $order = BorrowOrder::findOrFail($id);
+                if ($order->status === 'cancelled') {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن تغيير دفع طلب ملغى',
+            ], 422);
+        }
         $order->update($validated);
 
         return response()->json([
@@ -100,7 +107,7 @@ class BorrowOrderController extends Controller
     public function updateStatus(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
-            'status' => 'required|in:preparing,sent',
+            'status' => 'required|in:preparing,sent,received',
         ]);
 
         $order = DB::transaction(function () use ($validated, $id) {
@@ -109,23 +116,24 @@ class BorrowOrderController extends Controller
                 ->findOrFail($id);
              $flow = ['pending' => 0, 'preparing' => 1, 'sent' => 2, 'received' => 3];
 
-               if ($flow[$validated['status']] !== $flow[$order->status]+1) {
+             if (! isset($flow[$order->status]) || $flow[$validated['status']] !== $flow[$order->status] + 1) {
                     throw ValidationException::withMessages([
                     'status' => 'يجب الانتقال للحالة التالية مباشرة',
                                                            ]);
                                                                          }
             // ننقص الكمية فقط عند الانتقال من preparing إلى sent
            if ($validated['status'] === 'sent') { 
+                // التحقق والتنقيص بخطوة وحدة حتى ما تصير الكمية بالسالب
                 foreach ($order->items as $item) {
-                    if ($item->book->quantity < $item->quantity) {
+                    $updated = Book::where('id', $item->book_id)
+                        ->where('quantity', '>=', $item->quantity)
+                        ->decrement('quantity', $item->quantity);
+
+                    if (! $updated) {
                         throw ValidationException::withMessages([
                             'status' => "الكمية غير كافية للكتاب: {$item->book->name}",
                         ]);
                     }
-                }
-
-                foreach ($order->items as $item) {
-                    $item->book->decrement('quantity', $item->quantity);
                 }
             }
 
@@ -210,6 +218,9 @@ class BorrowOrderController extends Controller
                 $validated['to'] . ' 23:59:59',
             ]);
 
+            // بس الطلبات المرسلة أو المستلمة
+            $q->whereIn('status', ['sent', 'received']);
+
             if ($user->role !== 'owner') {
                 $q->where('user_id', $user->id);
             }
@@ -229,6 +240,39 @@ class BorrowOrderController extends Controller
             'to' => $validated['to'],
             'total_books_borrowed' => (clone $query)->sum('quantity'),
             'top_books' => $topBooks,
+        ], 200);
+    }
+        // المستعير يلغي طلبو قبل الإرسال
+    public function cancel(Request $request, string $id): JsonResponse
+    {
+        $order = DB::transaction(function () use ($request, $id) {
+            $order = BorrowOrder::where('user_id', $request->user()->id)
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            if (! in_array($order->status, ['pending', 'preparing']) || $order->payment_status === 'paid') {
+                throw ValidationException::withMessages([
+                    'status' => 'لا يمكن إلغاء طلب تم إرساله أو دفعه',
+                ]);
+            }
+
+            $order->update(['status' => 'cancelled']);
+
+            foreach (User::where('role', 'owner')->get() as $owner) {
+                Notification::create([
+                    'user_id' => $owner->id,
+                    'title' => 'إلغاء طلب استعارة',
+                    'message' => "تم إلغاء الطلب رقم {$order->id} من {$request->user()->name}",
+                ]);
+            }
+
+            return $order;
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Order cancelled successfully',
+            'order' => $order->fresh('items.book'),
         ], 200);
     }
 }

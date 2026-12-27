@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Categorie;
 use Illuminate\Http\Request;
+use App\Models\Book;
 
 class CategoryController extends Controller
 {
@@ -31,5 +32,24 @@ class CategoryController extends Controller
             'message' => 'Category added successfully',
             'data' => $category,
         ], 201);
+    }
+        // حذف تصنيف
+    public function destroy(string $id)
+    {
+        $category = Categorie::findOrFail($id);
+
+        if (Book::where('category_id', $category->id)->exists()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'لا يمكن حذف تصنيف يحتوي على كتب',
+            ], 422);
+        }
+
+        $category->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Category deleted successfully',
+        ]);
     }
 }

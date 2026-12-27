@@ -41,6 +41,18 @@ class NotificationController extends Controller
             'message' => 'Notification marked as read',
         ], 200);
     }
+        // تحديد كل الإشعارات كمقروءة
+    public function markAllAsRead(Request $request): JsonResponse
+    {
+        Notification::where('user_id', $request->user()->id)
+            ->where('is_read', false)
+            ->update(['is_read' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'All notifications marked as read',
+        ], 200);
+    }
     private function createReturnReminders(int $userId): void
     {
         $today = Carbon::today();

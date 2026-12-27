@@ -9,6 +9,14 @@ use Illuminate\Support\Facades\Hash;
 
 class UserController extends Controller
 {
+        // عرض جميع المستخدمين (للمالك)
+    public function index()
+    {
+        return response()->json([
+            'success' => true,
+            'data' => User::latest()->get(),
+        ]);
+    }
     public function register(Request $request)
     {
         $data = $request->validate(
